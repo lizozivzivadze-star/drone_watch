@@ -1,0 +1,560 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DroneWatch — C-UAS Triage Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-void:#0A0E13;
+    --bg-panel:#111A23;
+    --bg-scope:#08151D;
+    --line:#1E2C38;
+    --graticule:#1C3B34;
+    --sweep:#34E5C4;
+    --ink:#CDD9E5;
+    --ink-dim:#5E6E7C;
+    --accent:#4CC2FF;
+    --hostile:#FF453A;
+    --warn:#FFB020;
+    --friendly:#34D399;
+    --pending:#7FA8C9;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg-void);color:var(--ink);
+    font-family:"IBM Plex Mono",monospace;font-size:13px;line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+  }
+  .label{font-family:"Saira Condensed",sans-serif;text-transform:uppercase;letter-spacing:.14em}
+  /* shell */
+  .shell{display:grid;grid-template-rows:auto 1fr auto;height:100vh;height:100dvh}
+  header{
+    display:flex;align-items:center;gap:18px;padding:12px 18px;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0E1820,#0A1118);
+  }
+  .brand{display:flex;align-items:center;gap:10px;min-width:0}
+  .glyph{width:22px;height:22px;flex:none}
+  .brand h1{font-family:"Saira Condensed",sans-serif;font-weight:700;font-size:20px;
+    letter-spacing:.18em;text-transform:uppercase;margin:0;white-space:nowrap}
+  .brand small{color:var(--ink-dim);font-size:11px;letter-spacing:.12em}
+  .spacer{flex:1}
+  .site-pick{display:flex;align-items:center;gap:8px}
+  select{
+    background:#0B141B;color:var(--ink);border:1px solid var(--line);
+    font-family:"Saira Condensed",sans-serif;text-transform:uppercase;letter-spacing:.1em;
+    font-size:13px;padding:6px 8px;border-radius:2px;cursor:pointer;
+  }
+  .status-pill{display:flex;align-items:center;gap:8px;border:1px solid var(--line);
+    padding:6px 12px;border-radius:2px;background:#0B141B}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ink-dim)}
+  .dot.live{background:var(--friendly);box-shadow:0 0 8px var(--friendly);animation:pulse 1.8s infinite}
+  .dot.hold{background:var(--warn)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);
+    gap:1px;background:var(--line);overflow:hidden}
+  .pane{background:var(--bg-panel);overflow:hidden;display:flex;flex-direction:column}
+
+  /* scope */
+  .scope-wrap{position:relative;background:var(--bg-scope);flex:1;min-height:0}
+  canvas{display:block;width:100%;height:100%}
+  .legend{position:absolute;left:12px;bottom:12px;display:flex;flex-direction:column;gap:5px;
+    font-size:11px;color:var(--ink-dim);pointer-events:none}
+  .legend .row{display:flex;align-items:center;gap:7px}
+  .sym{width:12px;height:12px;flex:none}
+  .scope-tag{position:absolute;top:12px;left:14px;color:var(--ink-dim);font-size:11px;letter-spacing:.1em}
+  .scope-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:var(--ink-dim);font-size:12px;letter-spacing:.12em;pointer-events:none}
+
+  /* hitl overlay */
+  .hitl{position:absolute;top:14px;right:14px;width:280px;max-width:calc(100% - 28px);
+    background:#16070A;border:1px solid var(--hostile);border-radius:3px;padding:14px;
+    box-shadow:0 8px 30px rgba(0,0,0,.5);display:none;animation:alert 1.4s infinite}
+  .hitl.show{display:block}
+  @keyframes alert{0%,100%{border-color:var(--hostile)}50%{border-color:#7a221c}}
+  .hitl .hd{display:flex;align-items:center;gap:8px;color:var(--hostile);font-weight:700;
+    font-family:"Saira Condensed",sans-serif;letter-spacing:.12em;font-size:15px;text-transform:uppercase}
+  .hitl p{margin:8px 0 12px;color:var(--ink);font-size:12px}
+  .hitl .who{color:var(--warn)}
+  .hitl-btns{display:flex;gap:8px}
+  .btn{font-family:"Saira Condensed",sans-serif;text-transform:uppercase;letter-spacing:.1em;
+    font-size:13px;padding:8px 12px;border-radius:2px;cursor:pointer;border:1px solid var(--line);
+    background:#0C141B;color:var(--ink);flex:1;transition:.12s}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .btn.danger{border-color:var(--hostile);color:#ffb4ae}
+  .btn.danger:hover{background:#2a0c0a;color:#fff}
+  .btn.clear{border-color:var(--friendly);color:#9af0cf}
+  .btn.clear:hover{background:#0c241c;color:#fff}
+
+  /* right column */
+  .right{display:grid;grid-template-rows:1.35fr 1fr;gap:1px;background:var(--line);min-height:0}
+  .panehead{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;
+    border-bottom:1px solid var(--line);color:var(--ink-dim);font-size:11px;background:#0E1720}
+  .panehead b{color:var(--ink)}
+  .feed{flex:1;overflow:auto;padding:8px 12px;min-height:0}
+  .ev{display:flex;gap:8px;padding:3px 0;border-bottom:1px dotted #16222c;align-items:baseline}
+  .ev:last-child{border-bottom:none}
+  .ev .t{color:var(--ink-dim);font-size:10px;flex:none;width:54px}
+  .ev .src{flex:none;font-weight:600;font-size:11px;letter-spacing:.04em}
+  .ev .msg{color:var(--ink);font-size:12px;flex:1}
+  .src.commander{color:var(--accent)}
+  .src.rf{color:#c08bff}
+  .src.acoustic{color:#ffd166}
+  .src.optical{color:#7fd1ff}
+  .src.history{color:#9fb3c2}
+  .src.reviewer{color:var(--warn)}
+  .src.system{color:var(--ink-dim)}
+  .src.decision{color:#fff;background:#1a2730;padding:0 5px;border-radius:2px}
+
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{position:sticky;top:0;background:#0E1720;color:var(--ink-dim);text-align:left;
+    font-family:"Saira Condensed",sans-serif;letter-spacing:.08em;font-weight:600;
+    padding:7px 10px;border-bottom:1px solid var(--line);text-transform:uppercase;font-size:11px}
+  td{padding:6px 10px;border-bottom:1px solid #13202a;white-space:nowrap}
+  tr.row-high td{color:#ffb4ae}
+  .tg{display:inline-block;padding:1px 7px;border-radius:2px;font-size:10px;letter-spacing:.06em;
+    font-family:"Saira Condensed",sans-serif;text-transform:uppercase;border:1px solid currentColor}
+  .tg.HIGH{color:var(--hostile)} .tg.MEDIUM{color:var(--warn)}
+  .tg.LOW{color:var(--pending)} .tg.CLEAR{color:var(--friendly)} .tg.PENDING{color:var(--ink-dim)}
+
+  /* footer */
+  footer{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);
+    background:#0C141B;flex-wrap:wrap}
+  footer .grp{display:flex;align-items:center;gap:8px}
+  footer .sep{width:1px;height:22px;background:var(--line)}
+  .speed{display:flex;align-items:center;gap:6px;color:var(--ink-dim);font-size:11px}
+  input[type=range]{accent-color:var(--accent)}
+  .hint{color:var(--ink-dim);font-size:11px;margin-left:auto}
+
+  @media (max-width:880px){
+    main{grid-template-columns:1fr;grid-auto-rows:minmax(0,auto)}
+    .scope-wrap{height:46vh}
+    .right{grid-template-rows:1fr 1fr;height:54vh}
+    .brand small{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .hitl{animation:none}.dot.live{animation:none}
+  }
+</style>
+
+<div class="shell">
+  <header>
+    <div class="brand">
+      <svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="var(--sweep)" stroke-width="1.6">
+        <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/>
+        <path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="var(--ink-dim)"/>
+        <path d="M12 12l6-3" stroke="var(--sweep)"/>
+      </svg>
+      <div><h1>DroneWatch</h1><small class="label">Counter-UAS Triage</small></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="site-pick">
+      <span class="label" style="color:var(--ink-dim);font-size:11px">Site</span>
+      <select id="site" aria-label="Protected site">
+        <option value="airport">Civil Airport</option>
+        <option value="stadium">Public Stadium</option>
+        <option value="fob">Forward Base</option>
+      </select>
+    </div>
+    <div class="status-pill"><span class="dot hold" id="statusDot"></span><span class="label" id="statusTxt" style="font-size:12px">Standby</span></div>
+  </header>
+
+  <main>
+    <div class="pane">
+      <div class="scope-wrap">
+        <canvas id="scope"></canvas>
+        <div class="scope-tag label" id="scopeTag">PPI — RANGE 5 KM</div>
+        <div class="scope-empty label" id="emptyMsg">Airspace clear · monitoring</div>
+        <div class="legend label">
+          <div class="row"><svg class="sym" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" transform="rotate(45 6 6)" fill="var(--hostile)"/></svg>Hostile UAS</div>
+          <div class="row"><svg class="sym" viewBox="0 0 12 12"><rect x="2" y="2" width="8" height="8" fill="none" stroke="var(--warn)" stroke-width="1.5"/></svg>Drone · monitor</div>
+          <div class="row"><svg class="sym" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--friendly)" stroke-width="1.5"/></svg>Cleared</div>
+          <div class="row"><svg class="sym" viewBox="0 0 12 12"><circle cx="6" cy="6" r="2.4" fill="var(--pending)"/></svg>New · assessing</div>
+        </div>
+        <div class="hitl" id="hitl" role="alertdialog" aria-live="assertive">
+          <div class="hd">⚠ Authorization required</div>
+          <p id="hitlBody"></p>
+          <div class="hitl-btns">
+            <button class="btn danger" id="confirmBtn">Confirm threat</button>
+            <button class="btn clear" id="dismissBtn">Dismiss · clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane">
+      <div class="right">
+        <div class="pane" style="min-height:0">
+          <div class="panehead"><span class="label"><b>Agent activity</b></span><span id="agentState">link: standby</span></div>
+          <div class="feed" id="feed"></div>
+        </div>
+        <div class="pane" style="min-height:0">
+          <div class="panehead"><span class="label"><b>Tracks</b></span><span id="trackCount">0 active</span></div>
+          <div class="feed" style="padding:0">
+            <table>
+              <thead><tr><th>ID</th><th>Brg</th><th>Rng</th><th>Class</th><th>Threat</th><th>Status</th></tr></thead>
+              <tbody id="trackBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="grp">
+      <button class="btn" id="runBtn" style="flex:none;min-width:120px">▶ Monitor</button>
+      <button class="btn" id="injectBtn" style="flex:none">+ Inject contact</button>
+    </div>
+    <div class="sep"></div>
+    <div class="speed"><span class="label">Sweep</span>
+      <input type="range" id="sweepSpeed" min="2" max="10" value="5" style="width:90px"></div>
+    <div class="hint" id="hint">Inject contact = fly your real drone past it later. Press Monitor to begin.</div>
+  </footer>
+</div>
+
+<script>
+/* ---------- config ---------- */
+const SITES={
+  airport:{name:"Civil Airport",range:5,clutter:.5,asset:"runway approach"},
+  stadium:{name:"Public Stadium",range:3,clutter:.7,asset:"crowd over the bowl"},
+  fob:{name:"Forward Base",range:6,clutter:.3,asset:"the inner perimeter"},
+};
+const TRUTHS=["bird","hobby_drone","commercial_drone","hostile_uas"];
+const state={
+  running:false, site:"airport", tracks:new Map(), seq:0,
+  sweepDeg:0, sweepSpeed:5, queue:[], busy:false, pendingHITL:null, lastSpawn:0,
+};
+const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+/* ---------- dom ---------- */
+const $=id=>document.getElementById(id);
+const feed=$("feed"), trackBody=$("trackBody"), cv=$("scope"), ctx=cv.getContext("2d");
+
+/* ---------- sim: contacts & sensor truth ---------- */
+function rnd(a,b){return a+Math.random()*(b-a)}
+function spawnTrack(forceTruth){
+  const site=SITES[state.site];
+  const truth=forceTruth||TRUTHS[Math.floor(rnd(0,TRUTHS.length))];
+  const id="C-"+String(++state.seq).padStart(2,"0");
+  const loiter= truth==="hostile_uas" ? Math.random()<.7 : Math.random()<.2;
+  const t={
+    id, truth, bearing:rnd(0,360),
+    range: forceTruth ? rnd(site.range*.35,site.range*.7) : rnd(site.range*.6,site.range*.98),
+    speed: truth==="bird"?rnd(.2,.6):rnd(.4,1.1),
+    heading: rnd(0,360), loiter, age:0, history:[],
+    status:"PENDING", cls:"—", threat:"PENDING", recommend:"", resolved:false, assessed:false,
+  };
+  state.tracks.set(id,t); queue(t);
+  return t;
+}
+function stepTracks(){
+  const site=SITES[state.site];
+  for(const t of state.tracks.values()){
+    t.age++;
+    if(t.loiter){ t.bearing=(t.bearing+rnd(-4,4)+360)%360; t.range=Math.max(.4,t.range+rnd(-.05,.03)); }
+    else { const rad=t.heading*Math.PI/180; t.range=Math.max(.3,t.range - t.speed*.12*Math.cos(rad)*.4 + rnd(-.04,.04));
+           t.bearing=(t.bearing + t.speed*.12*Math.sin(rad)*6 + 360)%360; }
+    t.history.push(+t.range.toFixed(2)); if(t.history.length>20)t.history.shift();
+    if(t.range>site.range*1.15){ state.tracks.delete(t.id); }            // left the area
+    if(t.resolved && t.cls==="bird" && t.age>22){ state.tracks.delete(t.id); }
+  }
+  // gentle spawner
+  if(performance.now()-state.lastSpawn > rnd(5500,9000) && state.tracks.size<6){
+    spawnTrack(); state.lastSpawn=performance.now();
+  }
+}
+
+/* ---------- specialist tools (deterministic sensor readings) ---------- */
+function tool_rf_analyst(t){
+  const link = t.truth==="hostile_uas"||t.truth==="commercial_drone" ? Math.random()<.9
+             : t.truth==="hobby_drone" ? Math.random()<.85 : Math.random()<.05;
+  const sig = t.truth==="hobby_drone" ? "ExpressLRS / analog FPV"
+            : t.truth==="bird" ? "none" : "DJI-class OcuSync";
+  const strength=link?+rnd(.55,.95).toFixed(2):0;
+  return {summary: link?`Control link present — ${sig}, signal ${strength}`:"No control emissions on band",
+          data:{link,sig,strength}};
+}
+function tool_acoustic_analyst(t){
+  const rotor = t.truth==="bird"?Math.random()<.08:Math.random()<.9;
+  const blades = rotor?(t.truth==="hobby_drone"?"4-rotor":"4–6 rotor"):"—";
+  const conf=rotor?+rnd(.5,.9).toFixed(2):+rnd(.1,.3).toFixed(2);
+  return {summary: rotor?`Rotor whine detected — ${blades}, conf ${conf}`:"No rotor signature · wing-beat pattern",
+          data:{rotor,conf}};
+}
+function tool_zoom_camera(t){
+  if(t.truth==="bird") return {summary:"Optic: biological — flapping wings, no airframe",data:{drone:false}};
+  const payload = t.truth==="hostile_uas"&&Math.random()<.75;
+  return {summary:`Optic: quadrotor airframe${payload?" · payload slung beneath":" · no visible payload"}`,
+          data:{drone:true,payload}};
+}
+function tool_track_history(t){
+  if(t.loiter) return {summary:`Loitering ~${Math.min(9,(t.age*0.18)).toFixed(1)} min over ${SITES[state.site].asset}`,data:{loiter:true}};
+  const closing = t.history.length>3 && t.history[t.history.length-1] < t.history[0];
+  return {summary: closing?"Transiting · steadily closing range":"Transiting · constant bearing, not closing",data:{loiter:false,closing}};
+}
+const TOOLS={rf_analyst:tool_rf_analyst,acoustic_analyst:tool_acoustic_analyst,zoom_camera:tool_zoom_camera,track_history:tool_track_history};
+const SRC_OF={rf_analyst:"rf",acoustic_analyst:"acoustic",zoom_camera:"optical",track_history:"history"};
+const NAME_OF={rf_analyst:"RF-Analyst",acoustic_analyst:"Acoustic-Analyst",zoom_camera:"Optical-ID",track_history:"Track-History"};
+
+/* ---------- LLM agents ---------- */
+async function callClaude(system,user){
+  const res=await fetch("https://api.anthropic.com/v1/messages",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:1000,system,messages:[{role:"user",content:user}]})
+  });
+  if(!res.ok) throw new Error("api "+res.status);
+  const data=await res.json();
+  return (data.content||[]).filter(b=>b.type==="text").map(b=>b.text).join("");
+}
+function parseJSON(txt){
+  if(!txt) return null;
+  let s=txt.replace(/```json|```/g,"").trim();
+  const a=s.indexOf("{"), b=s.lastIndexOf("}");
+  if(a>=0&&b>a) s=s.slice(a,b+1);
+  try{return JSON.parse(s)}catch(e){return null}
+}
+function commanderSystem(){
+  const site=SITES[state.site];
+  return `You are COMMANDER, the decision agent in a counter-drone (C-UAS) defence console protecting a ${site.name}. `+
+  `You orchestrate specialist tools to gather evidence on each airspace contact, then classify it and recommend a DEFENSIVE response. `+
+  `You never control weapons; any high-threat action is handed to a human operator.\n`+
+  `Tools (each returns one sensor reading): rf_analyst (drone control-link radio), acoustic_analyst (rotor sound), `+
+  `zoom_camera (optical airframe/payload ID), track_history (loitering vs transiting).\n`+
+  `Classifications: BIRD, HOBBY_DRONE, COMMERCIAL_DRONE, HOSTILE_UAS, CLUTTER.\n`+
+  `Threat: CLEAR, LOW, MEDIUM, HIGH. HIGH only for a confirmed UAS with a hostile indicator (loitering over / closing on ${site.asset}, `+
+  `visible payload, or inner-zone penetration). MEDIUM = drone present but transiting / no payload. LOW = distant or ambiguous small UAS. CLEAR = bird or clutter.\n`+
+  `Each turn reply with ONE JSON object and nothing else.\n`+
+  `Gather evidence: {"action":"consult","tool":"<tool>","reason":"<short>"}\n`+
+  `Conclude: {"action":"decide","classification":"<>","threat":"<>","confidence":0-1,"recommendation":"<short defensive action>","rationale":"<one sentence>"}\n`+
+  `Consult only what you still need (usually 1–3), then decide.`;
+}
+function caseText(t,gathered,force){
+  let s=`CONTACT ${t.id}: bearing ${t.bearing.toFixed(0)}°, range ${t.range.toFixed(1)} km, speed ${t.speed.toFixed(1)} (relative).\n`;
+  const used=Object.keys(gathered);
+  s+="EVIDENCE GATHERED:\n"+(used.length?used.map(k=>`- ${NAME_OF[k]}: ${gathered[k].summary}`).join("\n"):"- none yet")+"\n";
+  s+="TOOLS NOT YET USED: "+(Object.keys(TOOLS).filter(k=>!used.includes(k)).join(", ")||"none")+"\n";
+  if(force) s+="You have enough — decide now.\n";
+  s+="Respond with the next JSON action.";
+  return s;
+}
+async function commanderStep(t,gathered,force){
+  const txt=await callClaude(commanderSystem(),caseText(t,gathered,force));
+  return parseJSON(txt);
+}
+async function reviewerCheck(t,d){
+  const sys="You are THREAT-REVIEW, an independent second-opinion agent. The Commander has reached a HIGH-threat conclusion. "+
+    "Sanity-check it against the evidence and reply with ONE JSON object: {\"concur\":true|false,\"note\":\"<one short sentence>\"}.";
+  const usr=`Commander concluded: ${d.classification} / HIGH. Rationale: ${d.rationale}. Recommendation: ${d.recommendation}. Concur?`;
+  return parseJSON(await callClaude(sys,usr)) || {concur:true,note:"auto-concur (review link degraded)"};
+}
+
+/* ---------- fallback rules (used if agent link drops) ---------- */
+function fallbackDecide(t){
+  const rf=tool_rf_analyst(t),ac=tool_acoustic_analyst(t),op=tool_zoom_camera(t),h=tool_track_history(t);
+  if(!op.data.drone) return {classification:"BIRD",threat:"CLEAR",confidence:.8,recommendation:"Dismiss — biological",rationale:"No airframe; wing-beat acoustic.",_fb:true};
+  const hostile=h.data.loiter||op.data.payload;
+  return {classification:hostile?"HOSTILE_UAS":"COMMERCIAL_DRONE",threat:hostile?"HIGH":"MEDIUM",confidence:.7,
+    recommendation:hostile?"Alert security · prepare mitigation (human authority)":"Passive track · continue monitoring",
+    rationale:(rf.data.link?"Control link + ":"")+(hostile?"hostile motion/payload.":"transiting drone, no payload."),_fb:true};
+}
+
+/* ---------- the agentic loop per contact ---------- */
+function queue(t){ state.queue.push(t.id); }
+async function processQueue(){
+  if(state.busy||!state.running) return;
+  const id=state.queue.shift(); if(!id) return;
+  const t=state.tracks.get(id); if(!t||t.resolved){ return; }
+  state.busy=true;
+  try{ await assess(t); }
+  catch(e){ const d=fallbackDecide(t); logLine("system","Agent link degraded — fallback rules engaged"); finalize(t,d,null); }
+  state.busy=false;
+}
+async function assess(t){
+  setAgentState("assessing "+t.id);
+  logLine("commander",`New contact ${t.id} · brg ${t.bearing.toFixed(0)}° rng ${t.range.toFixed(1)}km — beginning assessment`);
+  t.status="ASSESSING"; renderTracks();
+  const gathered={}; let steps=0, decided=null;
+  while(steps<4){
+    steps++;
+    const move=await commanderStep(t,gathered,false);
+    if(!move){ decided=fallbackDecide(t); break; }
+    if(move.action==="consult" && TOOLS[move.tool] && !gathered[move.tool]){
+      logLine("commander",`Consult ${NAME_OF[move.tool]} — ${move.reason||"need corroboration"}`);
+      const reading=TOOLS[move.tool](t); gathered[move.tool]=reading;
+      await wait(reduce?60:340);
+      logLine(SRC_OF[move.tool],reading.summary);
+    } else if(move.action==="decide"){ decided=move; break; }
+    else { /* repeated/invalid tool */ if(Object.keys(gathered).length>=2){ decided=await forceDecide(t,gathered);} }
+    await wait(reduce?60:260);
+  }
+  if(!decided) decided=await forceDecide(t,gathered);
+  await finalize(t,decided,gathered);
+}
+async function forceDecide(t,g){ return (await commanderStep(t,g,true)) || fallbackDecide(t); }
+
+async function finalize(t,d,gathered){
+  t.cls=(d.classification||"UNKNOWN"); t.threat=(d.threat||"LOW").toUpperCase();
+  t.recommend=d.recommendation||""; t.assessed=true;
+  const conf=d.confidence!=null?` (conf ${(+d.confidence).toFixed(2)})`:"";
+  logLine("decision",`${t.id} → ${t.cls} · ${t.threat}${conf} — ${t.recommend}`,true);
+
+  if(t.threat==="HIGH"){
+    setAgentState("review "+t.id);
+    let rev; try{ rev=await reviewerCheck(t,d);}catch(e){ rev={concur:true,note:"review link degraded"};}
+    logLine("reviewer",`${rev.concur?"Concur":"Dissent"} — ${rev.note}`);
+    if(rev.concur){ raiseHITL(t,d); t.status="AWAIT-AUTH"; }
+    else { t.threat="MEDIUM"; t.status="MONITOR"; logLine("commander",`Downgraded ${t.id} to MEDIUM on review`); t.resolved=true; }
+  } else {
+    t.status = t.threat==="CLEAR" ? "CLEARED" : (t.threat==="MEDIUM"?"MONITOR":"TRACK");
+    t.resolved=true;
+  }
+  renderTracks(); setAgentState("monitoring");
+}
+
+/* ---------- human-in-the-loop ---------- */
+function raiseHITL(t,d){
+  state.pendingHITL=t.id;
+  $("hitlBody").innerHTML=`Commander flags <b>${t.id}</b> as <b style="color:var(--hostile)">${t.cls}</b>, reviewed and confirmed.<br>`+
+    `<span class="who">Recommendation:</span> ${t.recommend}.<br>Operator authority required.`;
+  $("hitl").classList.add("show");
+  logLine("system",`HOLD — ${t.id} escalated to operator for authorization`);
+}
+function resolveHITL(confirm){
+  const id=state.pendingHITL; if(!id) return;
+  const t=state.tracks.get(id);
+  $("hitl").classList.remove("show"); state.pendingHITL=null;
+  if(!t){return;}
+  if(confirm){ t.status="HOSTILE-CONFIRMED"; t.threat="HIGH"; t.resolved=true;
+    logLine("decision",`OPERATOR CONFIRMED ${id} — threat response authorized · security notified`,true); }
+  else { t.status="CLEARED"; t.threat="CLEAR"; t.cls="cleared"; t.resolved=true;
+    logLine("system",`Operator dismissed ${id} — marked clear`); }
+  renderTracks();
+}
+
+/* ---------- rendering ---------- */
+function logLine(src,msg,big){
+  const time=new Date().toLocaleTimeString("en-GB");
+  const el=document.createElement("div"); el.className="ev";
+  el.innerHTML=`<span class="t">${time}</span><span class="src ${src}">${src==="decision"?"DECISION":src.toUpperCase()}</span><span class="msg">${msg}</span>`;
+  feed.appendChild(el);
+  while(feed.children.length>120) feed.removeChild(feed.firstChild);
+  feed.scrollTop=feed.scrollHeight;
+}
+function setAgentState(s){ $("agentState").textContent="link: "+s; }
+const THREAT_COLOR={HIGH:"var(--hostile)",MEDIUM:"var(--warn)",LOW:"var(--pending)",CLEAR:"var(--friendly)",PENDING:"var(--ink-dim)"};
+function renderTracks(){
+  const rows=[...state.tracks.values()].sort((a,b)=>a.range-b.range);
+  $("trackCount").textContent=rows.length+" active";
+  $("emptyMsg").style.display=rows.length?"none":"flex";
+  trackBody.innerHTML=rows.map(t=>`<tr class="${t.threat==="HIGH"?"row-high":""}">
+    <td>${t.id}</td><td>${t.bearing.toFixed(0)}°</td><td>${t.range.toFixed(1)}km</td>
+    <td>${t.cls}</td><td><span class="tg ${t.threat}">${t.threat}</span></td><td>${t.status}</td></tr>`).join("");
+}
+
+/* canvas PPI */
+function resize(){ const r=cv.getBoundingClientRect(); const dpr=devicePixelRatio||1;
+  cv.width=r.width*dpr; cv.height=r.height*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); }
+new ResizeObserver(resize).observe(cv);
+function angDiff(a,b){ let d=Math.abs(a-b)%360; return d>180?360-d:d; }
+function drawScope(){
+  const w=cv.clientWidth,h=cv.clientHeight; ctx.clearRect(0,0,w,h);
+  const cx=w/2, cy=h/2, R=Math.min(w,h)/2-22;
+  const range=SITES[state.site].range;
+  // graticule
+  ctx.strokeStyle="var(--graticule)"; ctx.fillStyle="var(--graticule)";
+  ctx.lineWidth=1; ctx.font='10px "IBM Plex Mono"';
+  for(let i=1;i<=4;i++){ const rr=R*i/4; ctx.globalAlpha=.55; ctx.beginPath(); ctx.arc(cx,cy,rr,0,7); ctx.stroke();
+    ctx.globalAlpha=.7; ctx.fillText((range*i/4).toFixed(range<4?1:0)+"km",cx+4,cy-rr+12); }
+  ctx.globalAlpha=.45;
+  for(let a=0;a<360;a+=30){ const rad=a*Math.PI/180;
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.sin(rad)*R,cy-Math.cos(rad)*R); ctx.stroke(); }
+  ctx.globalAlpha=.85; ctx.fillStyle="var(--ink-dim)";
+  [["N",0],["E",90],["S",180],["W",270]].forEach(([t,a])=>{const rad=a*Math.PI/180;
+    ctx.fillText(t,cx+Math.sin(rad)*(R+10)-3,cy-Math.cos(rad)*(R+10)+4);});
+  ctx.globalAlpha=1;
+  // site marker
+  ctx.strokeStyle="var(--accent)"; ctx.beginPath(); ctx.arc(cx,cy,3.5,0,7); ctx.stroke();
+  // sweep
+  if(!reduce||true){
+    const sw=state.sweepDeg*Math.PI/180;
+    const grad=ctx.createConicGradient? null:null;
+    ctx.save(); ctx.beginPath(); ctx.moveTo(cx,cy);
+    for(let k=0;k<=24;k++){ const a=sw-(k/24)*0.6; ctx.lineTo(cx+Math.sin(a)*R,cy-Math.cos(a)*R); }
+    ctx.closePath(); const g=ctx.createRadialGradient(cx,cy,0,cx,cy,R);
+    g.addColorStop(0,"rgba(52,229,196,.18)"); g.addColorStop(1,"rgba(52,229,196,0)");
+    ctx.fillStyle=g; ctx.fill();
+    ctx.strokeStyle="var(--sweep)"; ctx.globalAlpha=.9; ctx.beginPath();
+    ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.sin(sw)*R,cy-Math.cos(sw)*R); ctx.stroke(); ctx.globalAlpha=1; ctx.restore();
+  }
+  // tracks
+  for(const t of state.tracks.values()){
+    const rad=t.bearing*Math.PI/180; const rr=Math.min(R,(t.range/range)*R);
+    const x=cx+Math.sin(rad)*rr, y=cy-Math.cos(rad)*rr;
+    const near=angDiff(t.bearing,state.sweepDeg)<26; const glow=near?1:.62;
+    let col=THREAT_COLOR[t.threat]||"var(--pending)";
+    if(!t.assessed) col="var(--pending)";
+    ctx.globalAlpha=glow;
+    ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=1.6;
+    const blink = t.threat==="HIGH" && !reduce && (Math.floor(performance.now()/450)%2===0);
+    if(t.status==="HOSTILE-CONFIRMED"||t.threat==="HIGH"){ // diamond
+      ctx.save(); ctx.translate(x,y); ctx.rotate(Math.PI/4);
+      if(blink){ctx.fillRect(-5,-5,10,10);} else {ctx.strokeRect(-5,-5,10,10); ctx.globalAlpha*=.25; ctx.fillRect(-5,-5,10,10); ctx.globalAlpha=glow;}
+      ctx.restore();
+    } else if(t.threat==="MEDIUM"){ ctx.strokeRect(x-4.5,y-4.5,9,9); }
+    else if(t.threat==="CLEAR"||t.status==="CLEARED"){ ctx.beginPath(); ctx.arc(x,y,4,0,7); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(x,y,2.6,0,7); ctx.fill();
+      if(!t.assessed){ ctx.globalAlpha=glow*.5; ctx.beginPath(); ctx.arc(x,y,7,0,7); ctx.stroke(); ctx.globalAlpha=glow; } }
+    // label
+    ctx.globalAlpha=Math.min(1,glow+.2); ctx.fillStyle=col; ctx.font='10px "IBM Plex Mono"';
+    ctx.fillText(t.id,x+9,y-3);
+    if(t.assessed){ ctx.fillStyle="var(--ink-dim)"; ctx.fillText(t.cls.toLowerCase(),x+9,y+8); }
+    ctx.globalAlpha=1;
+  }
+}
+let last=performance.now();
+function frame(now){
+  const dt=(now-last)/1000; last=now;
+  if(state.running) state.sweepDeg=(state.sweepDeg + dt*36*(state.sweepSpeed/5))%360;
+  drawScope(); requestAnimationFrame(frame);
+}
+
+/* ---------- timing / control ---------- */
+function wait(ms){return new Promise(r=>setTimeout(r,ms));}
+let simTimer=null, qTimer=null;
+function start(){
+  if(state.running) return; state.running=true;
+  $("statusDot").className="dot live"; $("statusTxt").textContent="Operational";
+  $("runBtn").textContent="⏸ Pause"; setAgentState("monitoring"); $("hint").textContent="Watch the agent log — the Commander consults its specialists, then decides.";
+  simTimer=setInterval(stepTracks,1200);
+  qTimer=setInterval(processQueue,700);
+  if(state.tracks.size===0){ spawnTrack(); state.lastSpawn=performance.now(); }
+}
+function stop(){
+  state.running=false; clearInterval(simTimer); clearInterval(qTimer);
+  $("statusDot").className="dot hold"; $("statusTxt").textContent="Paused";
+  $("runBtn").textContent="▶ Monitor"; setAgentState("paused");
+}
+$("runBtn").onclick=()=>state.running?stop():start();
+$("injectBtn").onclick=()=>{ if(!state.running) start(); const t=spawnTrack("hostile_uas");
+  logLine("system",`Manual contact injected — ${t.id} inbound`); $("hint").textContent="Injected a hostile-class contact — this is the slot for your real drone."; };
+$("site").onchange=e=>{ state.site=e.target.value; const s=SITES[state.site];
+  $("scopeTag").textContent=`PPI — RANGE ${s.range} KM`; state.tracks.clear(); state.queue=[]; renderTracks();
+  logLine("system",`Site set to ${s.name} — protecting ${s.asset}`); };
+$("sweepSpeed").oninput=e=>state.sweepSpeed=+e.target.value;
+$("confirmBtn").onclick=()=>resolveHITL(true);
+$("dismissBtn").onclick=()=>resolveHITL(false);
+
+/* boot */
+renderTracks(); resize(); requestAnimationFrame(frame);
+logLine("system","DroneWatch online — booting sensor mesh…");
+setTimeout(()=>{
+  spawnTrack("hostile_uas"); spawnTrack("commercial_drone"); spawnTrack("bird");
+  state.lastSpawn=performance.now();
+  start();
+},400);
+</script>
